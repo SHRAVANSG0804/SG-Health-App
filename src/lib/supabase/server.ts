@@ -1,12 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { getSupabaseConfig } from "./config";
 
 export async function createClient() {
   const cookieStore = await cookies();
+  const cfg = getSupabaseConfig();
+  if (!cfg.ok) redirect("/setup");
   return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    cfg.url,
+    cfg.key,
     {
       cookies: {
         getAll() {

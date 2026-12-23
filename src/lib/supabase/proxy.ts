@@ -1,14 +1,26 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getSupabaseConfig } from "./config";
 
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/auth"];
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/auth", "/setup"];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
+  const path = request.nextUrl.pathname;
+
+  // Missing/invalid env vars: show the setup page instead of crashing every request.
+  const cfg = getSupabaseConfig();
+  if (!cfg.ok) {
+    if (path === "/setup" || path.startsWith("/api")) return response;
+    const url = request.nextUrl.clone();
+    url.pathname = "/setup";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    cfg.url,
+    cfg.key,
     {
       cookies: {
         getAll() {
@@ -30,11 +42,15 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const path = request.nextUrl.pathname;
+  let user = null;
+  try {
+    ({
+      data: { user },
+    } = await supabase.auth.getUser());
+  } catch (err) {
+    // Network/auth failure: treat as signed out rather than returning a 500.
+    console.error("Supabase auth check failed in proxy:", err);
+  }
   const isPublic = PUBLIC_PATHS.some(
     (p) => path === p || (p !== "/" && path.startsWith(p + "/")),
   );
